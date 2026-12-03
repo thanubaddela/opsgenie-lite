@@ -35,20 +35,22 @@ def run_triage(alert: dict, agent=None, trace_path=None) -> dict:
                 f"value={alert['value']}, severity={alert.get('severity', 'medium')}, "
                 f"time={alert.get('timestamp', 'now')}. Triage it.")
     t0 = time.time()
-    try:
-        cfg = {"callbacks": [handler], "recursion_limit": 12}
-        out = agent.invoke({"messages": [("user", user_msg)]}, config=cfg)
-        result = parse_diagnosis(out["messages"][-1].content)
-        if not result["parse_ok"]:  # model wrote broken JSON: ask once for a clean copy
-            handler._add("retry_json", reason="unparseable final answer")
-            out = agent.invoke({"messages": out["messages"] + [("user",
-                "Your last reply was not valid JSON. Reply again with ONLY the JSON object. "
-                "confidence must be a plain number such as 0.9.")]}, config=cfg)
+    cfg = {"callbacks": [handler], "recursion_limit": 12}
+    for attempt in (1, 2):  # one automatic retry for API hiccups (e.g. Groq 400 'tool json')
+        try:
+            out = agent.invoke({"messages": [("user", user_msg)]}, config=cfg)
             result = parse_diagnosis(out["messages"][-1].content)
-    except Exception as e:  # LLM down, recursion limit, etc.
-        handler._add("agent_error", error=str(e))
-        result = parse_diagnosis("")
-        result["evidence"] = [f"Agent error: {e}"]
+            if not result["parse_ok"]:  # model wrote broken JSON: ask once for a clean copy
+                handler._add("retry_json", reason="unparseable final answer")
+                out = agent.invoke({"messages": out["messages"] + [("user",
+                    "Your last reply was not valid JSON. Reply again with ONLY the JSON object. "
+                    "confidence must be a plain number such as 0.9.")]}, config=cfg)
+                result = parse_diagnosis(out["messages"][-1].content)
+            break
+        except Exception as e:  # LLM down, rate limit, recursion limit, etc.
+            handler._add("agent_error", error=str(e), attempt=attempt)
+            result = parse_diagnosis("")
+            result["evidence"] = [f"Agent error: {e}"]
     result["tool_calls"] = [e["tool"] for e in handler.events if e["event"] == "tool_call"]
     result["seconds"] = round(time.time() - t0, 2)
     return result

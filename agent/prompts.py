@@ -14,7 +14,7 @@ PROCESS (follow in order, never skip):
 ROOT CAUSES you may choose from: {", ".join(ROOT_CAUSES)}, unknown.
 Use "unknown" with low confidence if the evidence does not clearly match.
 
-FINAL ANSWER: reply with ONLY one JSON object, no extra text, no markdown:
+FINAL ANSWER: write ONE JSON object as plain text (do not call any tool for it; there is no tool named json), no extra text, no markdown:
 {{"root_cause": "<one of the causes>",
   "confidence": <number 0 to 1>,
   "evidence": ["<fact from a tool result>", "..."],

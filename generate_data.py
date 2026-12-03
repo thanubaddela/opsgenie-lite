@@ -19,6 +19,16 @@ PATTERNS = {
     "memory_leak":        {**NORMAL, "cpu_pct": (55, 80), "mem_pct": (92, 99)},
 }
 
+# Harder variants: signals overlap with another cause, but the true cause is still one of the 5.
+HARD = {
+    # swapping pushes CPU up too, but memory is the real problem (looks a bit like runaway_process)
+    "memory_leak":      {**NORMAL, "cpu_pct": (85, 95), "mem_pct": (93, 99)},
+    # fans fail but the server is lightly loaded: temperature high, CPU normal
+    "cooling_failure":  {**NORMAL, "temp_c": (88, 98), "cpu_pct": (40, 60)},
+    # failing disk makes I/O slow, so latency rises too (looks a bit like network_congestion)
+    "disk_degradation": {**NORMAL, "disk_errors": (15, 40), "net_latency_ms": (110, 190)},
+}
+
 # (low, medium, high) thresholds that turn a reading into an alert
 THRESH = {"temp_c": (70, 80, 90), "cpu_pct": (70, 85, 95), "mem_pct": (75, 85, 95),
           "disk_errors": (2, 5, 15), "net_latency_ms": (60, 100, 200)}
@@ -91,6 +101,34 @@ for eid, cause in enumerate(events, 1):
                             "VALUES (?,?,?,?,?,?,?)", (server, ts, m, r[m], sev, eid, cause))
         if server not in last or ts > last[server][0]:
             last[server] = (ts, r)
+
+# ---- scenario servers: the LATEST event on each server is fixed, so every root cause
+# ---- (and some harder cases and healthy servers) is testable from the current status.
+FINAL = {  # server: (true cause label, pattern)
+    "srv-01": ("disk_degradation", PATTERNS["disk_degradation"]),
+    "srv-02": ("cooling_failure", PATTERNS["cooling_failure"]),
+    "srv-03": ("memory_leak", PATTERNS["memory_leak"]),
+    "srv-04": ("runaway_process", PATTERNS["runaway_process"]),
+    "srv-05": ("network_congestion", PATTERNS["network_congestion"]),
+    "srv-06": ("normal", NORMAL),
+    "srv-07": ("memory_leak", HARD["memory_leak"]),          # hard
+    "srv-08": ("cooling_failure", HARD["cooling_failure"]),  # hard
+    "srv-09": ("disk_degradation", HARD["disk_degradation"]),  # hard
+    "srv-10": ("normal", NORMAL),
+}
+eid = len(events)
+for server, (cause, pattern) in FINAL.items():
+    eid += 1
+    start = now - timedelta(minutes=15)         # later than every random event above
+    for k in range(3):
+        ts = (start + timedelta(minutes=5 * k)).isoformat(timespec="seconds")
+        r = reading(pattern)
+        for m in METRICS:
+            sev = severity(m, r[m])
+            if sev:
+                cur.execute("INSERT INTO alerts(server_id,timestamp,metric,value,severity,event_id,true_cause) "
+                            "VALUES (?,?,?,?,?,?,?)", (server, ts, m, r[m], sev, eid, cause))
+        last[server] = (ts, r)
 
 for s in SERVERS:                               # a status row for every server
     ts, r = last.get(s, (now.isoformat(timespec="seconds"), reading(NORMAL)))
