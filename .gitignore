@@ -1,0 +1,8 @@
+.env
+.venv/
+traces/
+data/
+__pycache__/
+.pytest_cache/
+*.pyc
+scenario_results.csv
