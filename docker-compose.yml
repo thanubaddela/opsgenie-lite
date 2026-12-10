@@ -1,0 +1,9 @@
+services:
+  api:
+    build: .
+    ports:
+      - "8000:8000"
+    # Secrets (LLM key, webhook URL) come from your local .env file.
+    # They are NOT baked into the image.
+    env_file: .env
+    restart: unless-stopped
