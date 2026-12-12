@@ -8,3 +8,5 @@ __pycache__/
 scenario_results.csv
 
 __pycache__/
+
+.DS_Store
