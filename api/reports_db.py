@@ -13,6 +13,10 @@ def _conn():
     return conn
 
 
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
 def init_reports_table():
     with _conn() as c:
         c.execute("""CREATE TABLE IF NOT EXISTS triage_reports (
@@ -20,22 +24,60 @@ def init_reports_table():
             server_id TEXT, metric TEXT, value REAL,
             root_cause TEXT, confidence REAL,
             evidence TEXT, recommended_action TEXT,
-            duration_sec REAL, created_at TEXT)""")
+            duration_sec REAL, created_at TEXT,
+            status TEXT DEFAULT 'done')""")
+        # Older databases (created before background processing) have no
+        # status column. Add it; existing rows count as finished.
+        cols = [r[1] for r in c.execute("PRAGMA table_info(triage_reports)")]
+        if "status" not in cols:
+            c.execute(
+                "ALTER TABLE triage_reports ADD COLUMN status TEXT DEFAULT 'done'")
 
 
-def save_report(alert: dict, report: dict, duration_sec: float = 0.0) -> int:
+def create_pending(alert: dict) -> int:
+    """Store the incoming alert right away, before the agent has run."""
     with _conn() as c:
         cur = c.execute(
             """INSERT INTO triage_reports
-               (server_id, metric, value, root_cause, confidence,
-                evidence, recommended_action, duration_sec, created_at)
-               VALUES (?,?,?,?,?,?,?,?,?)""",
+               (server_id, metric, value, status, created_at)
+               VALUES (?,?,?,?,?)""",
             (alert["server_id"], alert["metric"], alert["value"],
-             report.get("root_cause"), report.get("confidence"),
-             json.dumps(report.get("evidence", [])),
-             report.get("recommended_action"),
-             duration_sec, datetime.now(timezone.utc).isoformat()))
+             "processing", _now()))
         return cur.lastrowid
+
+
+def complete_report(incident_id: int, report: dict, duration_sec: float = 0.0):
+    """Fill in the diagnosis once the agent has finished."""
+    with _conn() as c:
+        c.execute(
+            """UPDATE triage_reports
+               SET root_cause=?, confidence=?, evidence=?,
+                   recommended_action=?, duration_sec=?, status='done'
+               WHERE id=?""",
+            (report.get("root_cause"), report.get("confidence"),
+             json.dumps(report.get("evidence", [])),
+             report.get("recommended_action"), duration_sec, incident_id))
+
+
+def save_report(alert: dict, report: dict, duration_sec: float = 0.0) -> int:
+    """Store alert and finished diagnosis in one step (kept for scripts)."""
+    incident_id = create_pending(alert)
+    complete_report(incident_id, report, duration_sec)
+    return incident_id
+
+
+def _row_to_dict(row) -> dict:
+    d = dict(row)
+    d["evidence"] = json.loads(d["evidence"] or "[]")
+    return d
+
+
+def get_report(incident_id: int):
+    with _conn() as c:
+        row = c.execute(
+            "SELECT * FROM triage_reports WHERE id=?", (incident_id,)
+        ).fetchone()
+    return _row_to_dict(row) if row else None
 
 
 def list_reports(limit: int = 50) -> list[dict]:
@@ -43,9 +85,4 @@ def list_reports(limit: int = 50) -> list[dict]:
         rows = c.execute(
             "SELECT * FROM triage_reports ORDER BY id DESC LIMIT ?", (limit,)
         ).fetchall()
-    out = []
-    for r in rows:
-        d = dict(r)
-        d["evidence"] = json.loads(d["evidence"] or "[]")
-        out.append(d)
-    return out
+    return [_row_to_dict(r) for r in rows]
