@@ -15,7 +15,7 @@ Tools used by the agent:
 - `get_server_status` - current health of a server
 - `get_recent_alerts` - alerts raised on a server in the last N minutes
 - `query_incident_history` - similar past incidents with their root cause and fix
-- `send_notification` - Slack/Discord message for high-severity incidents (stub for now)
+- `send_notification` - posts a Discord message for high-severity incidents
 
 Root causes: cooling_failure, runaway_process, disk_degradation, network_congestion, memory_leak.
 
@@ -28,22 +28,15 @@ python generate_data.py            # creates data/opsgenie.db (synthetic alerts 
 cp .env.example .env               # add your own LLM key; never commit .env
 ```
 
+By default `.env` uses Ollama (`llama3.1:8b`), so Ollama must be running locally.
+To use an API instead, set `LLM_PROVIDER=openai_compatible` and add `OPENAI_API_KEY`.
+
 ## Run
 ```bash
 pytest                      # tests, no LLM needed
 python run_demo.py          # triage one alert
 python run_scenarios.py     # accuracy table on 8 alerts -> scenario_results.csv
 ```
-
-## Project structure
-- `agent/` - LLM setup, prompt, LangGraph agent, JSON parser, tracing
-- `tools.py`, `generate_data.py` - data generator and the real tools
-- `tools_real.py` - plugs the real tools into the agent
-- `run_scenarios.py` - evaluation script
-- `CONTRACT.md` - tool signatures and data formats shared by the team
-- `api/` - FastAPI app, Discord notifications and report storage
-## Tech
-Python, LangChain/LangGraph, SQLite, FastAPI
 
 ## Run the API
 ```bash
@@ -53,4 +46,25 @@ uvicorn api.main:app --reload      # then open http://localhost:8000/docs
 background; poll `GET /incidents/{incident_id}` until `status` is `done`.
 Notifications need `WEBHOOK_TYPE` and `WEBHOOK_URL` in `.env`.
 
+Example alert:
+```bash
+curl -X POST http://127.0.0.1:8000/alerts -H "Content-Type: application/json" \
+  -d '{"alert_id":"T-1","server_id":"srv-02","metric":"temp_c","value":97.0,"severity":"high","timestamp":"2026-12-12T10:00:00"}'
+curl http://127.0.0.1:8000/incidents
+```
+
 With Docker: `docker compose up --build`
+
+## Project structure
+- `agent/` - LLM setup, prompt, LangGraph agent, JSON parser, tracing
+- `tools.py`, `generate_data.py` - data generator and the real tools
+- `tools_real.py` - plugs the real tools into the agent
+- `run_scenarios.py` - evaluation script
+- `CONTRACT.md` - tool signatures and data formats shared by the team
+- `api/` - FastAPI app, Discord notifications and report storage
+- `tests/` - unit and API tests
+- `correlation.py` - correlation analysis between alert metrics
+- `Dockerfile`, `docker-compose.yml` - container setup
+
+## Tech
+Python, LangChain/LangGraph, SQLite, FastAPI
