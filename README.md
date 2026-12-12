@@ -41,7 +41,16 @@ python run_scenarios.py     # accuracy table on 8 alerts -> scenario_results.csv
 - `tools_real.py` - plugs the real tools into the agent
 - `run_scenarios.py` - evaluation script
 - `CONTRACT.md` - tool signatures and data formats shared by the team
-- `api/` - API, notifications and dashboard (in progress)
-
+- `api/` - FastAPI app, Discord notifications and report storage
 ## Tech
 Python, LangChain/LangGraph, SQLite, FastAPI
+
+## Run the API
+```bash
+uvicorn api.main:app --reload      # then open http://localhost:8000/docs
+```
+`POST /alerts` replies at once with an `incident_id`. The agent runs in the
+background; poll `GET /incidents/{incident_id}` until `status` is `done`.
+Notifications need `WEBHOOK_TYPE` and `WEBHOOK_URL` in `.env`.
+
+With Docker: `docker compose up --build`
