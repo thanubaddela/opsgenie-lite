@@ -1,0 +1,9 @@
+server,level,expected,actual,confidence,result,seconds
+srv-01,clear,disk_degradation,disk_degradation,0.9,PASS,1.98
+srv-02,clear,cooling_failure,cooling_failure,0.9,PASS,1.74
+srv-03,clear,memory_leak,unknown,0.4,FAIL,2.29
+srv-04,clear,runaway_process,runaway_process,0.85,PASS,4.66
+srv-05,clear,network_congestion,network_congestion,0.85,PASS,20.77
+srv-07,hard,memory_leak,memory_leak,0.8,PASS,13.13
+srv-08,hard,cooling_failure,cooling_failure,0.8,PASS,26.72
+srv-09,hard,disk_degradation,disk_degradation,0.8,PASS,15.03
