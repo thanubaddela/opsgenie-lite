@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpsGenie-Lite Dashboard</title>
+<style>
+:root{--blue:#0070C0;--navy:#1F3864;--bg:#f4f6fa;--card:#fff;--line:#dfe4ee;--text:#1b2433;--mute:#667085}
+*{box-sizing:border-box}
+body{margin:0;font-family:"Segoe UI",Arial,sans-serif;background:var(--bg);color:var(--text)}
+header{background:var(--navy);color:#fff;padding:14px 24px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
+header h1{font-size:20px;margin:0}header small{opacity:.8}
+.pills{display:flex;gap:8px;align-items:center;font-size:13px}
+.pill{padding:4px 10px;border-radius:999px;background:#ffffff22}
+.pill.ok{background:#1e9e5a}.pill.bad{background:#c0392b}
+main{max-width:1200px;margin:0 auto;padding:18px 20px 40px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+.kpi .n{font-size:28px;font-weight:700;color:var(--blue)}.kpi .l{font-size:12px;color:var(--mute);text-transform:uppercase;letter-spacing:.04em}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}
+@media(max-width:800px){.row{grid-template-columns:1fr}}
+h2{font-size:15px;margin:0 0 10px;color:var(--navy)}
+.bar{display:flex;align-items:center;gap:8px;margin:6px 0;font-size:13px}
+.bar .name{width:130px}.bar .track{flex:1;background:#eef1f7;border-radius:6px;height:14px;overflow:hidden}
+.bar .fill{display:block;height:100%}.bar .cnt{width:28px;text-align:right;color:var(--mute)}
+.presets{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;cursor:pointer;border:1px solid var(--blue);background:#fff;color:var(--blue);padding:7px 12px;border-radius:8px}
+button:hover{background:var(--blue);color:#fff}button:disabled{opacity:.5;cursor:wait}
+.custom{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;align-items:center}
+input,select{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:6px}
+input[type=number]{width:90px}input#srv{width:90px}
+#msg{font-size:13px;margin-top:8px;color:var(--mute);min-height:18px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{text-align:left;font-size:12px;color:var(--mute);text-transform:uppercase;padding:8px;border-bottom:2px solid var(--line)}
+td{padding:9px 8px;border-bottom:1px solid var(--line);vertical-align:middle}
+tr.main{cursor:pointer}tr.main:hover{background:#f0f6fc}
+.badge{display:inline-block;padding:3px 9px;border-radius:999px;color:#fff;font-size:12px;font-weight:600;white-space:nowrap}
+.conf{display:inline-block;width:70px;height:8px;background:#eef1f7;border-radius:5px;vertical-align:middle;margin-right:6px;overflow:hidden}
+.conf i{display:block;height:100%;background:var(--blue)}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#f0ad4e;margin-right:6px;animation:p 1s infinite}
+@keyframes p{50%{opacity:.25}}
+tr.detail td{background:#f8fafd;font-size:13px}
+tr.detail ul{margin:4px 0 8px 18px;padding:0}
+.empty{padding:22px;text-align:center;color:var(--mute)}
+#banner{display:none;background:#fdecea;color:#a12a20;padding:10px 24px;font-size:14px}
+</style>
+</head>
+<body>
+<header>
+  <div><h1>OpsGenie-Lite &mdash; Incident Dashboard</h1><small>Agentic AI triage of data center alerts</small></div>
+  <div class="pills"><span class="pill" id="pApi">API: ...</span><span class="pill" id="pAgent">Agent: ...</span><span class="pill" id="pTime">-</span></div>
+</header>
+<div id="banner">Cannot reach the API. Is uvicorn running?</div>
+<main>
+  <section class="kpis">
+    <div class="card kpi"><div class="n" id="kTotal">0</div><div class="l">Incidents</div></div>
+    <div class="card kpi"><div class="n" id="kDone">0</div><div class="l">Diagnosed</div></div>
+    <div class="card kpi"><div class="n" id="kProc">0</div><div class="l">Processing</div></div>
+    <div class="card kpi"><div class="n" id="kTime">-</div><div class="l">Avg triage time (s)</div></div>
+    <div class="card kpi"><div class="n" id="kConf">-</div><div class="l">Avg confidence (excl. unknown)</div></div>
+  </section>
+
+  <section class="row">
+    <div class="card"><h2>Root causes found</h2><div id="causes"></div></div>
+    <div class="card">
+      <h2>Send a simulated alert</h2>
+      <div class="presets" id="presets"></div>
+      <div class="custom">
+        <input id="srv" value="srv-02" aria-label="server">
+        <select id="met"><option>temp_c</option><option>cpu_pct</option><option>mem_pct</option><option>disk_errors</option><option>net_latency_ms</option></select>
+        <input id="val" type="number" step="0.1" value="97" aria-label="value">
+        <button id="sendCustom">Send</button>
+      </div>
+      <div id="msg"></div>
+    </div>
+  </section>
+
+  <section class="card" style="margin-top:12px">
+    <h2>Recent incidents <small style="color:var(--mute);font-weight:400">(click a row for evidence and action)</small></h2>
+    <div style="overflow-x:auto"><table>
+      <thead><tr><th>#</th><th>Time</th><th>Server</th><th>Trigger</th><th>Root cause</th><th>Confidence</th><th>Seconds</th><th>Status</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table></div>
+    <div class="empty" id="empty" style="display:none">No incidents yet. Send a simulated alert above.</div>
+  </section>
+</main>
+
+<script>
+const CAUSES = {
+  cooling_failure:{label:'Cooling failure',color:'#d9534f'},
+  runaway_process:{label:'Runaway process',color:'#e08e0b'},
+  disk_degradation:{label:'Disk degradation',color:'#8e44ad'},
+  network_congestion:{label:'Network congestion',color:'#2e86de'},
+  memory_leak:{label:'Memory leak',color:'#16a085'},
+  no_incident:{label:'No incident',color:'#27ae60'},
+  unknown:{label:'Unknown',color:'#7f8c8d'}
+};
+const PRESETS = [
+  {t:'Cooling failure (srv-02)', s:'srv-02', m:'temp_c', v:97},
+  {t:'Disk errors (srv-01)', s:'srv-01', m:'disk_errors', v:30},
+  {t:'Memory leak (srv-03)', s:'srv-03', m:'mem_pct', v:96},
+  {t:'Runaway process (srv-04)', s:'srv-04', m:'cpu_pct', v:99},
+  {t:'Network congestion (srv-05)', s:'srv-05', m:'net_latency_ms', v:300}
+];
+const expanded = new Set();
+
+function causeInfo(c){ return CAUSES[c] || {label:c||'-', color:'#7f8c8d'}; }
+function parseEvidence(e){
+  if (Array.isArray(e)) return e;
+  if (typeof e === 'string' && e) { try { const j = JSON.parse(e); if (Array.isArray(j)) return j; } catch(_){} return [e]; }
+  return [];
+}
+function computeStats(list){
+  const done = list.filter(r => r.status === 'done');
+  const counts = {};
+  done.forEach(r => { counts[r.root_cause] = (counts[r.root_cause]||0) + 1; });
+  const avg = a => a.length ? a.reduce((x,y)=>x+y,0)/a.length : null;
+  return {
+    total: list.length, done: done.length, processing: list.length - done.length,
+    avgTime: avg(done.map(r => Number(r.duration_sec)).filter(x => !isNaN(x))),
+    avgConf: avg(done.filter(r => r.root_cause !== 'unknown').map(r => Number(r.confidence)).filter(x => !isNaN(x))),
+    counts
+  };
+}
+function el(tag, attrs, text){
+  const e = document.createElement(tag);
+  if (attrs) for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+function fmtTime(s){ if(!s) return '-'; const d = new Date(s); return isNaN(d) ? s : d.toLocaleTimeString(); }
+
+function renderStats(st){
+  document.getElementById('kTotal').textContent = st.total;
+  document.getElementById('kDone').textContent = st.done;
+  document.getElementById('kProc').textContent = st.processing;
+  document.getElementById('kTime').textContent = st.avgTime == null ? '-' : st.avgTime.toFixed(1);
+  document.getElementById('kConf').textContent = st.avgConf == null ? '-' : st.avgConf.toFixed(2);
+  const box = document.getElementById('causes'); box.replaceChildren();
+  const keys = Object.keys(st.counts).sort((a,b)=>st.counts[b]-st.counts[a]);
+  if (!keys.length) { box.appendChild(el('div',{class:'empty'},'No diagnoses yet')); return; }
+  const max = Math.max(...keys.map(k=>st.counts[k]));
+  keys.forEach(k => {
+    const ci = causeInfo(k), row = el('div',{class:'bar'});
+    row.appendChild(el('span',{class:'name'},ci.label));
+    const tr = el('span',{class:'track'}), f = el('span',{class:'fill'});
+    f.style.width = (100*st.counts[k]/max)+'%'; f.style.background = ci.color; tr.appendChild(f);
+    row.appendChild(tr); row.appendChild(el('span',{class:'cnt'},st.counts[k])); box.appendChild(row);
+  });
+}
+function renderRows(list){
+  const body = document.getElementById('rows'); body.replaceChildren();
+  document.getElementById('empty').style.display = list.length ? 'none' : 'block';
+  list.forEach(r => {
+    const tr = el('tr',{class:'main'});
+    tr.appendChild(el('td',null,r.id));
+    tr.appendChild(el('td',null,fmtTime(r.created_at)));
+    tr.appendChild(el('td',null,r.server_id));
+    tr.appendChild(el('td',null,`${r.metric}=${r.value}`));
+    const tdc = el('td'); 
+    if (r.status === 'done') { const ci = causeInfo(r.root_cause); const b = el('span',{class:'badge'},ci.label); b.style.background = ci.color; tdc.appendChild(b); }
+    else tdc.textContent = '-';
+    tr.appendChild(tdc);
+    const tdf = el('td');
+    if (r.status === 'done' && r.confidence != null) {
+      const bar = el('span',{class:'conf'}), i = el('i'); i.style.width = Math.round(100*r.confidence)+'%'; bar.appendChild(i);
+      tdf.appendChild(bar); tdf.appendChild(document.createTextNode(Number(r.confidence).toFixed(2)));
+    } else tdf.textContent = '-';
+    tr.appendChild(tdf);
+    tr.appendChild(el('td',null, r.duration_sec != null ? Number(r.duration_sec).toFixed(1) : '-'));
+    const tds = el('td');
+    if (r.status === 'done') tds.textContent = 'done'; else { tds.appendChild(el('span',{class:'dot'})); tds.appendChild(document.createTextNode('processing')); }
+    tr.appendChild(tds);
+    tr.addEventListener('click', () => { expanded.has(r.id) ? expanded.delete(r.id) : expanded.add(r.id); renderRows(list); });
+    body.appendChild(tr);
+    if (expanded.has(r.id)) {
+      const dr = el('tr',{class:'detail'}), dd = el('td',{colspan:'8'});
+      dd.appendChild(el('b',null,'Evidence'));
+      const ul = el('ul'); parseEvidence(r.evidence).forEach(x => ul.appendChild(el('li',null,x)));
+      if (!ul.children.length) ul.appendChild(el('li',null,'(waiting for the agent)'));
+      dd.appendChild(ul);
+      dd.appendChild(el('b',null,'Recommended action: ')); dd.appendChild(document.createTextNode(r.recommended_action || '-'));
+      dr.appendChild(dd); body.appendChild(dr);
+    }
+  });
+}
+async function refresh(){
+  try {
+    const [h, l] = await Promise.all([fetch('/health').then(r=>r.json()), fetch('/incidents?limit=100').then(r=>r.json())]);
+    document.getElementById('banner').style.display = 'none';
+    const pa = document.getElementById('pApi'); pa.textContent = 'API: online'; pa.className = 'pill ok';
+    const pg = document.getElementById('pAgent'); pg.textContent = h.agent_loaded ? 'Agent: loaded' : 'Agent: NOT loaded (dummy)'; pg.className = 'pill ' + (h.agent_loaded ? 'ok' : 'bad');
+    document.getElementById('pTime').textContent = 'Updated ' + new Date().toLocaleTimeString();
+    renderStats(computeStats(l)); renderRows(l);
+  } catch(e) {
+    document.getElementById('banner').style.display = 'block';
+    const pa = document.getElementById('pApi'); pa.textContent = 'API: offline'; pa.className = 'pill bad';
+  }
+}
+async function sendAlert(server, metric, value, btn){
+  const msg = document.getElementById('msg'); if (btn) btn.disabled = true;
+  try {
+    const res = await fetch('/alerts', {method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({server_id: server, metric: metric, value: Number(value), severity:'high', timestamp: new Date().toISOString().slice(0,19)})});
+    const j = await res.json();
+    msg.textContent = res.ok ? `Alert sent. Incident #${j.incident_id} is being triaged...` : 'Error: ' + JSON.stringify(j);
+  } catch(e) { msg.textContent = 'Could not send: ' + e; }
+  if (btn) btn.disabled = false; refresh();
+}
+const pc = document.getElementById('presets');
+PRESETS.forEach(p => { const b = el('button',null,p.t); b.addEventListener('click', () => sendAlert(p.s,p.m,p.v,b)); pc.appendChild(b); });
+document.getElementById('sendCustom').addEventListener('click', e => sendAlert(document.getElementById('srv').value, document.getElementById('met').value, document.getElementById('val').value, e.target));
+refresh(); setInterval(refresh, 3000);
+</script>
+</body>
+</html>

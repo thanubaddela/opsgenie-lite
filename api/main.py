@@ -1,4 +1,6 @@
 import time
+from pathlib import Path
+from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi import BackgroundTasks, FastAPI, HTTPException
 from api.models import Alert
 from api.notifier import send_notification
@@ -72,3 +74,12 @@ def incident(incident_id: int):
     if report is None:
         raise HTTPException(status_code=404, detail="Incident not found")
     return report
+
+@app.get("/", include_in_schema=False)
+def root():
+    return RedirectResponse("/dashboard")
+
+
+@app.get("/dashboard", response_class=HTMLResponse, include_in_schema=False)
+def dashboard():
+    return (Path(__file__).parent / "dashboard.html").read_text(encoding="utf-8")
